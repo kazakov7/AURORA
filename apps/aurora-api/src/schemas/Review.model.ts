@@ -8,7 +8,6 @@ const ReviewSchema = new Schema(
 		reviewGroup: { type: String, enum: ReviewGroup, required: true },
 		reviewRefId: { type: Schema.Types.ObjectId, required: true },
 		reviewRating: { type: Number, required: true, min: 1, max: 5 },
-		reviewContent: { type: String, trim: true },
 		reviewStatus: { type: String, enum: ReviewStatus, default: ReviewStatus.ACTIVE },
 		deletedAt: { type: Date, default: null },
 	},

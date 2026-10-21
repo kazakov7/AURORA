@@ -24,13 +24,13 @@ import { SupportModule } from './support/support.module';
 
 @Module({
 	imports: [
-		MemberModule,
-		AgentModule,
-		AuthModule,
-		DestinationModule,
-		PropertyModule,
-		TourModule,
-		BookingModule,
+		MemberModule, //tugadi
+		AgentModule, //tugadi
+		AuthModule, //tugadi
+		DestinationModule, //tugadi
+		PropertyModule, //tugadi
+		TourModule, //tugadi
+		BookingModule, //tugadi
 		PaymentModule,
 		ReviewModule,
 		LikeModule,
