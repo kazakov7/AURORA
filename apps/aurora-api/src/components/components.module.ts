@@ -32,7 +32,7 @@ import { SupportModule } from './support/support.module';
 		TourModule, //tugadi
 		BookingModule, //tugadi
 		PaymentModule,
-		ReviewModule,
+		ReviewModule, //tugadi
 		LikeModule,
 		ViewModule,
 		CommentModule,

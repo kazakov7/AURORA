@@ -111,10 +111,10 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 		return this.createStripePayment(booking, memberId, input.idempotencyKey);
 	}
 
-	public async cancelPendingBooking(
-		memberId: Types.ObjectId, //kevin
-		bookingId: Types.ObjectId, //grand hotel id
-		bookingCategory: BookingCategory, //type
+	private async cancelPendingBooking(
+		memberId: Types.ObjectId,
+		bookingId: Types.ObjectId,
+		bookingCategory: BookingCategory,
 	): Promise<any> {
 		const booking = await this.cancelPendingBookingAtomically({
 			_id: bookingId,
@@ -125,7 +125,7 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
 		if (!booking) throw new BadRequestException(Messages.BOOKING_CANNOT_CANCEL);
 		await this.cancelPendingPaymentIntents(
-			booking._id as Types.ObjectId, //grand hotel.
+			booking._id as Types.ObjectId,
 			'Booking cancelled by member',
 		);
 		await this.notifyBookingTransition(booking, BookingStatus.CANCELLED, memberId);
@@ -749,8 +749,8 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private async cancelPendingPaymentIntents(
-		bookingId: Types.ObjectId, //grand hotel
-		failureReason: string, //sababi
+		bookingId: Types.ObjectId,
+		failureReason: string,
 	): Promise<void> {
 		const payments = await this.paymentModel
 			.find({ bookingId, paymentStatus: { $in: [PaymentStatus.PENDING, PaymentStatus.FAILED] } })
@@ -857,11 +857,11 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 			await session.withTransaction(async () => {
 				cancelledBooking = await this.bookingModel
 					.findOneAndUpdate(
-						search, //grand hote/ kevin/ hotel/ pending.
+						search,
 						{ bookingStatus: BookingStatus.CANCELLED, cancelledAt: new Date() },
 						{ new: true, session },
 					)
-					.exec(); //cancelled
+					.exec();
 				if (!cancelledBooking || cancelledBooking.bookingCategory !== BookingCategory.TOUR) return;
 				await this.releaseTourSeats(cancelledBooking, session);
 			});
