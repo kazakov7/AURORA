@@ -111,6 +111,56 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 		return this.createStripePayment(booking, memberId, input.idempotencyKey);
 	}
 
+	/**
+	 * The client provides only a Stripe payment-intent id. The server verifies the
+	 * intent, amount, currency and owner before changing the booking state.
+	 */
+	public async confirmStripePayment(
+		memberId: Types.ObjectId,
+		providerPaymentId: string,
+	): Promise<any> {
+		const payment = await this.paymentModel
+			.findOne({ providerPaymentId, memberId })
+			.select('_id bookingId paymentStatus')
+			.lean<any>()
+			.exec();
+		if (!payment) throw new BadRequestException(Messages.PAYMENT_NOT_FOUND);
+
+		if (payment.paymentStatus !== PaymentStatus.SUCCEEDED) {
+			const paymentIntent = await this.stripe.paymentIntents.retrieve(providerPaymentId);
+			if (paymentIntent.status !== 'succeeded') {
+				throw new BadRequestException(Messages.PAYMENT_NOT_COMPLETED);
+			}
+			await this.confirmPaidBooking(paymentIntent);
+		}
+
+		const booking = await this.bookingModel
+			.findOne({ _id: payment.bookingId, memberId })
+			.exec();
+		if (!booking || booking.bookingStatus !== BookingStatus.CONFIRMED) {
+			throw new BadRequestException(Messages.PAYMENT_NOT_COMPLETED);
+		}
+		return booking;
+	}
+
+	/** Recheck a member's active holds when they open My Bookings. */
+	public async reconcileMemberPendingPayments(memberId: Types.ObjectId): Promise<void> {
+		const pendingPayments = await this.paymentModel
+			.find({ memberId, paymentStatus: PaymentStatus.PENDING })
+			.select('providerPaymentId')
+			.lean<{ providerPaymentId: string }[]>()
+			.exec();
+
+		for (const payment of pendingPayments) {
+			const paymentIntent = await this.stripe.paymentIntents
+				.retrieve(payment.providerPaymentId)
+				.catch(() => null);
+			if (paymentIntent?.status === 'succeeded') {
+				await this.confirmPaidBooking(paymentIntent);
+			}
+		}
+	}
+
 	private async cancelPendingBooking(
 		memberId: Types.ObjectId,
 		bookingId: Types.ObjectId,

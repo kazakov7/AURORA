@@ -31,7 +31,7 @@ import { SupportModule } from './support/support.module';
 		PropertyModule, //tugadi
 		TourModule, //tugadi
 		BookingModule, //tugadi
-		PaymentModule,
+		PaymentModule, //-
 		ReviewModule, //tugadi
 		LikeModule,
 		ViewModule,

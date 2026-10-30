@@ -3,7 +3,6 @@ import { Like, MeLiked } from '../../libs/dto/like/like';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { LikeInput } from '../../libs/dto/like/like.input';
-import { InputType } from '@nestjs/graphql';
 import { Messages } from '../../libs/enums/common.enum';
 import { T } from '../../libs/types/common';
 import { OrdinaryInquery } from '../../libs/dto/property/property.input';
@@ -24,7 +23,6 @@ export class LikeService {
 		@InjectModel('Tour') private readonly tourModel: Model<any>,
 		@InjectModel('Destination') private readonly destinationModel: Model<any>,
 		@InjectModel('BoardArticle') private readonly articleModel: Model<any>,
-		@InjectModel('Member') private readonly memberModel: Model<any>,
 		@InjectConnection() private readonly connection: Connection,
 	) {}
 
@@ -100,8 +98,6 @@ export class LikeService {
 				return { model: this.destinationModel, field: 'destinationLikes' };
 			case LikeGroup.ARTICLE:
 				return { model: this.articleModel, field: 'articleLikes' };
-			case LikeGroup.MEMBER:
-				return { model: this.memberModel, field: 'memberLikes' };
 			default:
 				return null;
 		}

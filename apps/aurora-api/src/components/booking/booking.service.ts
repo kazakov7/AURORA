@@ -16,6 +16,7 @@ import {
 	lookupTourData,
 } from '../../libs/config';
 import { NotificationService } from '../notification/notification.service';
+import { PaymentService } from '../payment/payment.service';
 
 @Injectable()
 export class BookingService {
@@ -24,6 +25,7 @@ export class BookingService {
 		@InjectModel('Property') private readonly propertyModel: Model<any>,
 		@InjectModel('Tour') private readonly tourModel: Model<any>,
 		private readonly notificationService: NotificationService,
+		private readonly paymentService: PaymentService,
 	) {}
 
 	/**
@@ -153,6 +155,7 @@ export class BookingService {
 	}
 
 	public async getMyBookings(memberId: Types.ObjectId, input: BookingsInquiry): Promise<Bookings> {
+		await this.paymentService.reconcileMemberPendingPayments(memberId);
 		const match: T = { memberId, ...this.shapeSearch(input) };
 		return this.getBookingList(match, input, [
 			lookupPropertyData,

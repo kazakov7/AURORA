@@ -8,8 +8,7 @@ import { Properties } from '../../libs/dto/property/property';
 import { ViewGroup } from '../../libs/enums/view.enum';
 import { PropertyStatus } from '../../libs/enums/property.enum';
 import { OrdinaryInquery } from '../../libs/dto/property/property.input';
-import { lookupVisited } from '../../libs/config';
-import { lookupVisitedTour } from '../../libs/config';
+import { lookUpAuthMemberLiked, lookupVisited, lookupVisitedTour } from '../../libs/config';
 import { Tours } from '../../libs/dto/tour/tour';
 import { OrdinaryTourInquiry } from '../../libs/dto/tour/tour.input';
 
@@ -100,6 +99,8 @@ export class ViewService implements OnModuleInit {
 						list: [
 							{ $skip: (page - 1) * limit },
 							{ $limit: limit },
+							lookUpAuthMemberLiked(memberId, '$visitedProperty._id'),
+							{ $addFields: { 'visitedProperty.meLiked': '$meLiked' } },
 							lookupVisited,
 							{ $unwind: '$visitedProperty.memberData' },
 						],
@@ -138,6 +139,8 @@ export class ViewService implements OnModuleInit {
 						list: [
 							{ $skip: (input.page - 1) * input.limit },
 							{ $limit: input.limit },
+							lookUpAuthMemberLiked(memberId, '$visitedTour._id'),
+							{ $addFields: { 'visitedTour.meLiked': '$meLiked' } },
 							lookupVisitedTour,
 							{ $unwind: '$visitedTour.memberData' },
 						],

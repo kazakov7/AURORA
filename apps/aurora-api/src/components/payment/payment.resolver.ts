@@ -1,6 +1,7 @@
 import { UseGuards } from '@nestjs/common';
 import { Args, Mutation, Resolver } from '@nestjs/graphql';
 import { Types } from 'mongoose';
+import { Booking } from '../../libs/dto/booking/booking';
 import { PaymentCheckout } from '../../libs/dto/payment/payment';
 import {
 	StartPropertyPaymentInput,
@@ -30,5 +31,14 @@ export class PaymentResolver {
 		@AuthMember('_id') memberId: Types.ObjectId,
 	): Promise<PaymentCheckout> {
 		return this.paymentService.startTourPayment(memberId, input);
+	}
+
+	@UseGuards(AuthGuard)
+	@Mutation(() => Booking)
+	public async confirmStripePayment(
+		@Args('paymentIntentId') paymentIntentId: string,
+		@AuthMember('_id') memberId: Types.ObjectId,
+	): Promise<Booking> {
+		return this.paymentService.confirmStripePayment(memberId, paymentIntentId);
 	}
 }
