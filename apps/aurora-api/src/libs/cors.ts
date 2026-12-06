@@ -36,6 +36,6 @@ export const createCorsOptions = () => ({
 		callback(null, isCorsOriginAllowed(origin));
 	},
 	credentials: true,
-	methods: ['GET', 'POST', 'OPTIONS'],
+	methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
 	allowedHeaders: ['Authorization', 'Content-Type', 'Apollo-Require-Preflight'],
 });
