@@ -91,11 +91,11 @@ export class AiController {
     return { deleted: true };
   }
   @Post('chat')
-  async chat(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown }) {
+  async chat(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown; regenerate?: unknown }) {
     return this.complete(authorization, body);
   }
   @Post('chat/stream')
-  async stream(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown }, @Res() res: Response) {
+  async stream(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown; regenerate?: unknown }, @Res() res: Response) {
     const controller = new AbortController();
     const close = () => { if (!res.writableEnded) controller.abort(); };
     res.on('close', close);
@@ -122,11 +122,12 @@ export class AiController {
       if (res.headersSent && !res.destroyed) res.end();
     }
   }
-  private async complete(authorization: string, body: { message?: unknown; conversationId?: unknown }, signal?: AbortSignal, onDelta?: (text: string) => void) {
+  private async complete(authorization: string, body: { message?: unknown; conversationId?: unknown; regenerate?: unknown }, signal?: AbortSignal, onDelta?: (text: string) => void) {
     const owner = await this.owner(authorization);
     const mode = process.env.AI_PROVIDER;
     if (mode !== 'mock' && mode !== 'gemini') throw new ServiceUnavailableException('AI provider is not configured');
-    if (typeof body?.message !== 'string' || !body.message.trim() || body.message.length > 2000) throw new BadRequestException('Message must contain 1–2000 characters');
+    const regenerate = body?.regenerate === true;
+    if (!body || (!regenerate && (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 2000))) throw new BadRequestException('Message must contain 1–2000 characters');
     const now = Date.now();
     for (const [key, value] of this.limits) if (value.until <= now) this.limits.delete(key);
     const limit = this.limits.get(owner) ?? { count: 0, until: now + 60000 };
@@ -134,9 +135,12 @@ export class AiController {
     limit.count++; this.limits.set(owner, limit);
     const existing = body.conversationId == null ? null : await this.conversations.findOne(this.filter(owner, body.conversationId)).lean().exec();
     if (body.conversationId != null && !existing) throw new NotFoundException();
-    if (existing && existing.messages.length >= 100) throw new BadRequestException('Conversation limit reached; start a new chat');
-    const user: AiMessage = { role: 'user', text: body.message.trim() };
-    const history = [...(existing?.messages ?? []).slice(-20).map(m => ({ role: m.role, text: m.text })), user];
+    if (regenerate && (!existing || existing.messages.length < 2 || existing.messages[existing.messages.length - 2].role !== 'user' || existing.messages[existing.messages.length - 1].role !== 'assistant')) throw new BadRequestException('No assistant response to regenerate');
+    if (!regenerate && existing && existing.messages.length >= 100) throw new BadRequestException('Conversation limit reached; start a new chat');
+    const prior = existing?.messages ?? [];
+    const user: AiMessage = { role: 'user', text: regenerate ? prior[prior.length - 2].text : (body.message as string).trim() };
+    const prefix = regenerate ? prior.slice(0, -2) : prior;
+    const history = [...prefix.slice(-20).map(m => ({ role: m.role, text: m.text })), user];
     const memory = mode === 'gemini' ? await this.memories.findOne({ owner }).select('preferences').lean().exec() : null;
     signal?.throwIfAborted();
     const message = await (mode === 'mock' ? this.mock : this.gemini).reply(history, {
@@ -147,7 +151,7 @@ export class AiController {
     const pair: AiMessage[] = [user, { role: 'assistant', text: message }];
     let conversationId: string;
     if (existing) {
-      const result = await this.conversations.updateOne({ _id: existing._id, owner, revision: existing.revision }, { $push: { messages: { $each: pair } }, $inc: { revision: 1 } }).exec();
+      const result = await this.conversations.updateOne({ _id: existing._id, owner, revision: existing.revision }, regenerate ? { $set: { messages: [...prefix, ...pair] }, $inc: { revision: 1 } } : { $push: { messages: { $each: pair } }, $inc: { revision: 1 } }).exec();
       if (!result.modifiedCount) throw new ConflictException('Conversation changed; reload and retry');
       conversationId = String(existing._id);
     } else {
