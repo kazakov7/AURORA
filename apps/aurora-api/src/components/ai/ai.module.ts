@@ -3,7 +3,7 @@ import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import { Model, Schema, Types } from 'mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { AuthService } from '../auth/auth.service';
-import { AiMessage, MockAiProvider, GeminiProvider } from './ai.providers';
+import { AiCard, AiMessage, MockAiProvider, GeminiProvider } from './ai.providers';
 import type { Response } from 'express';
 import { AiCatalog } from './ai.catalog';
 import { PropertyModule } from '../property/property.module';
@@ -20,7 +20,10 @@ type Conversation = { owner: string; title: string; messages: AiMessage[]; revis
 const conversationSchema = new Schema<Conversation>({
   owner: { type: String, required: true },
   title: { type: String, required: true, maxlength: 100 },
-  messages: [{ _id: false, role: { type: String, enum: ['user', 'assistant'], required: true }, text: { type: String, required: true } }],
+  messages: [{ _id: false, role: { type: String, enum: ['user', 'assistant'], required: true }, text: { type: String, required: true },
+    mode: { type: String, enum: ['mock', 'gemini'] },
+    cards: [{ _id: false, kind: String, id: String, name: String, city: String, country: String, nightlyPrice: Number, price: Number, currency: String }],
+  }],
   revision: { type: Number, default: 0 },
 }, { timestamps: true });
 conversationSchema.index({ owner: 1, updatedAt: -1 });
@@ -143,12 +146,20 @@ export class AiController {
     const history = [...prefix.slice(-20).map(m => ({ role: m.role, text: m.text })), user];
     const memory = mode === 'gemini' ? await this.memories.findOne({ owner }).select('preferences').lean().exec() : null;
     signal?.throwIfAborted();
+    const cards = new Map<string, AiCard>();
     const message = await (mode === 'mock' ? this.mock : this.gemini).reply(history, {
       signal, onDelta, preferences: memory?.preferences,
-      search: args => this.catalog.search(owner, args),
+      search: async args => {
+        const result = await this.catalog.search(owner, args);
+        for (const card of result.listings ?? []) {
+          if (cards.size < 10) cards.set(card.kind + ':' + card.id, card);
+        }
+        return result;
+      },
     });
     signal?.throwIfAborted();
-    const pair: AiMessage[] = [user, { role: 'assistant', text: message }];
+    const listings = Array.from(cards.values());
+    const pair: AiMessage[] = [user, { role: 'assistant', text: message, cards: listings, mode }];
     let conversationId: string;
     if (existing) {
       const result = await this.conversations.updateOne({ _id: existing._id, owner, revision: existing.revision }, regenerate ? { $set: { messages: [...prefix, ...pair] }, $inc: { revision: 1 } } : { $push: { messages: { $each: pair } }, $inc: { revision: 1 } }).exec();
@@ -158,7 +169,7 @@ export class AiController {
       const row = await this.conversations.create({ owner, title: user.text.slice(0, 100), messages: pair });
       conversationId = String(row._id);
     }
-    return { mode, botName: 'Aurora AI', message, conversationId };
+    return { mode, botName: 'Aurora AI', message, conversationId, cards: listings };
   }
 }
 
