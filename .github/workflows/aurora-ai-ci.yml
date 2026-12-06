@@ -20,4 +20,4 @@ jobs:
         run: |
           npm ci
           npm run build
-          npm test -- --runInBand --testPathPattern=ai.providers.spec.ts
+          npm test -- --runInBand --testPathPattern=components/ai
