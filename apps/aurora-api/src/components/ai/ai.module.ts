@@ -1,9 +1,20 @@
-import { Module, Controller, Post, Get, Patch, Delete, Param, Body, Headers, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
+import { Module, Controller, Post, Get, Patch, Delete, Param, Body, Headers, Res, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
 import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import { Model, Schema, Types } from 'mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { AuthService } from '../auth/auth.service';
 import { AiMessage, MockAiProvider, GeminiProvider } from './ai.providers';
+import type { Response } from 'express';
+import { AiCatalog } from './ai.catalog';
+import { PropertyModule } from '../property/property.module';
+import { TourModule } from '../tour/tour.module';
+import { DestinationModule } from '../destination/destination.module';
+
+type Memory = { owner: string; preferences: string };
+const memorySchema = new Schema<Memory>({
+  owner: { type: String, required: true, unique: true },
+  preferences: { type: String, required: true, maxlength: 1000 },
+}, { timestamps: true });
 
 type Conversation = { owner: string; title: string; messages: AiMessage[]; revision: number; updatedAt: Date };
 const conversationSchema = new Schema<Conversation>({
@@ -18,7 +29,9 @@ conversationSchema.index({ owner: 1, updatedAt: -1 });
 export class AiController {
   private readonly limits = new Map<string, { count: number; until: number }>();
   constructor(private readonly auth: AuthService, private readonly mock: MockAiProvider, private readonly gemini: GeminiProvider,
-    @InjectModel('AiConversation') private readonly conversations: Model<Conversation>) {}
+    @InjectModel('AiConversation') private readonly conversations: Model<Conversation>,
+    @InjectModel('AiMemory') private readonly memories: Model<Memory>,
+    private readonly catalog: AiCatalog) {}
 
   private async owner(authorization: string) {
     if (!authorization?.startsWith('Bearer ')) throw new UnauthorizedException();
@@ -30,6 +43,27 @@ export class AiController {
   private filter(owner: string, id: unknown) {
     if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) throw new BadRequestException('Invalid conversation ID');
     return { owner, _id: new Types.ObjectId(id) };
+  }
+  @Get('status')
+  async status(@Headers('authorization') authorization: string) {
+    await this.owner(authorization);
+    const mode = process.env.AI_PROVIDER;
+    return { mode: mode === 'gemini' ? 'gemini' : mode === 'mock' ? 'mock' : 'disabled' };
+  }
+  @Get('memory')
+  async memory(@Headers('authorization') authorization: string) {
+    const owner = await this.owner(authorization);
+    const row = await this.memories.findOne({ owner }).select('preferences').lean().exec();
+    return { preferences: row?.preferences ?? '' };
+  }
+  @Patch('memory')
+  async saveMemory(@Headers('authorization') authorization: string, @Body() body: { preferences?: unknown }) {
+    const owner = await this.owner(authorization);
+    if (typeof body?.preferences !== 'string' || body.preferences.length > 1000) throw new BadRequestException('Invalid preferences');
+    const preferences = body.preferences.trim();
+    if (!preferences) await this.memories.deleteOne({ owner }).exec();
+    else await this.memories.updateOne({ owner }, { $set: { preferences } }, { upsert: true }).exec();
+    return { preferences };
   }
   @Get('conversations')
   async list(@Headers('authorization') authorization: string) {
@@ -58,6 +92,37 @@ export class AiController {
   }
   @Post('chat')
   async chat(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown }) {
+    return this.complete(authorization, body);
+  }
+  @Post('chat/stream')
+  async stream(@Headers('authorization') authorization: string, @Body() body: { message?: unknown; conversationId?: unknown }, @Res() res: Response) {
+    const controller = new AbortController();
+    const close = () => { if (!res.writableEnded) controller.abort(); };
+    res.on('close', close);
+    const emit = (event: object) => {
+      if (controller.signal.aborted || res.destroyed) return;
+      if (!res.headersSent) {
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders();
+      }
+      res.write('data: ' + JSON.stringify(event) + '\n\n');
+    };
+    try {
+      const result = await this.complete(authorization, body, controller.signal, text => emit({ type: 'delta', text }));
+      emit({ type: 'done', ...result });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (!res.headersSent) throw error;
+      emit({ type: 'error', message: 'Response interrupted or could not be saved. Reopen history before retrying.' });
+    } finally {
+      res.off('close', close);
+      if (res.headersSent && !res.destroyed) res.end();
+    }
+  }
+  private async complete(authorization: string, body: { message?: unknown; conversationId?: unknown }, signal?: AbortSignal, onDelta?: (text: string) => void) {
     const owner = await this.owner(authorization);
     const mode = process.env.AI_PROVIDER;
     if (mode !== 'mock' && mode !== 'gemini') throw new ServiceUnavailableException('AI provider is not configured');
@@ -72,7 +137,13 @@ export class AiController {
     if (existing && existing.messages.length >= 100) throw new BadRequestException('Conversation limit reached; start a new chat');
     const user: AiMessage = { role: 'user', text: body.message.trim() };
     const history = [...(existing?.messages ?? []).slice(-20).map(m => ({ role: m.role, text: m.text })), user];
-    const message = await (mode === 'mock' ? this.mock : this.gemini).reply(history);
+    const memory = mode === 'gemini' ? await this.memories.findOne({ owner }).select('preferences').lean().exec() : null;
+    signal?.throwIfAborted();
+    const message = await (mode === 'mock' ? this.mock : this.gemini).reply(history, {
+      signal, onDelta, preferences: memory?.preferences,
+      search: args => this.catalog.search(owner, args),
+    });
+    signal?.throwIfAborted();
     const pair: AiMessage[] = [user, { role: 'assistant', text: message }];
     let conversationId: string;
     if (existing) {
@@ -87,5 +158,5 @@ export class AiController {
   }
 }
 
-@Module({ imports: [AuthModule, MongooseModule.forFeature([{ name: 'AiConversation', schema: conversationSchema }])], controllers: [AiController], providers: [MockAiProvider, GeminiProvider] })
+@Module({ imports: [AuthModule, PropertyModule, TourModule, DestinationModule, MongooseModule.forFeature([{ name: 'AiConversation', schema: conversationSchema }, { name: 'AiMemory', schema: memorySchema }])], controllers: [AiController], providers: [MockAiProvider, GeminiProvider, AiCatalog] })
 export class AiModule {}
