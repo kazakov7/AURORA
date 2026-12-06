@@ -1,4 +1,4 @@
-import { Module, Controller, Post, Get, Patch, Delete, Param, Body, Headers, Res, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
+import { Module, Controller, Post, Get, Patch, Delete, Param, Body, Headers, Res, UnauthorizedException, BadRequestException, NotFoundException, ForbiddenException, ConflictException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
 import { InjectModel, MongooseModule } from '@nestjs/mongoose';
 import { Model, Schema, Types } from 'mongoose';
 import { AuthModule } from '../auth/auth.module';
@@ -9,12 +9,27 @@ import { AiCatalog } from './ai.catalog';
 import { PropertyModule } from '../property/property.module';
 import { TourModule } from '../tour/tour.module';
 import { DestinationModule } from '../destination/destination.module';
+import { MemberType } from '../../libs/enums/member.enum';
 
 type Memory = { owner: string; preferences: string };
 const memorySchema = new Schema<Memory>({
   owner: { type: String, required: true, unique: true },
   preferences: { type: String, required: true, maxlength: 1000 },
 }, { timestamps: true });
+
+type Usage = { owner: string; day: string; count: number; expiresAt: Date };
+const usageSchema = new Schema<Usage>({
+  owner: { type: String, required: true },
+  day: { type: String, required: true },
+  count: { type: Number, required: true, default: 0 },
+  expiresAt: { type: Date, required: true },
+});
+usageSchema.index({ owner: 1, day: 1 }, { unique: true });
+usageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+const dailyLimit = (value: string | undefined, fallback: number) => {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 100000) : fallback;
+};
 
 type Conversation = { owner: string; title: string; messages: AiMessage[]; revision: number; updatedAt: Date };
 const conversationSchema = new Schema<Conversation>({
@@ -34,18 +49,36 @@ export class AiController {
   constructor(private readonly auth: AuthService, private readonly mock: MockAiProvider, private readonly gemini: GeminiProvider,
     @InjectModel('AiConversation') private readonly conversations: Model<Conversation>,
     @InjectModel('AiMemory') private readonly memories: Model<Memory>,
-    private readonly catalog: AiCatalog) {}
+    private readonly catalog: AiCatalog, @InjectModel('AiUsage') private readonly usage: Model<Usage>) {}
 
-  private async owner(authorization: string) {
+  private async member(authorization: string) {
     if (!authorization?.startsWith('Bearer ')) throw new UnauthorizedException();
     const member = await this.auth.verifyToken(authorization.slice(7).trim());
     if (!member?._id) throw new UnauthorizedException();
     if (process.env.AI_ENABLED !== 'true') throw new ServiceUnavailableException('Aurora AI is disabled');
-    return String(member._id);
+    return member;
   }
+  private async owner(authorization: string) { return String((await this.member(authorization))._id); }
   private filter(owner: string, id: unknown) {
     if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) throw new BadRequestException('Invalid conversation ID');
     return { owner, _id: new Types.ObjectId(id) };
+  }
+  private async reserve(owner: string, maximum: number) {
+    const day = new Date().toISOString().slice(0, 10);
+    const filter = { owner, day };
+    try {
+      await this.usage.updateOne(filter, { $setOnInsert: { count: 0, expiresAt: new Date(Date.now() + 90 * 86400000) } }, { upsert: true }).exec();
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+    }
+    const result = await this.usage.updateOne({ ...filter, count: { $lt: maximum } }, { $inc: { count: 1 } }).exec();
+    if (!result.modifiedCount) throw new HttpException('Daily AI request limit reached', HttpStatus.TOO_MANY_REQUESTS);
+  }
+  @Get('admin/usage')
+  async adminUsage(@Headers('authorization') authorization: string) {
+    const member = await this.member(authorization);
+    if (member.memberType !== MemberType.ADMIN) throw new ForbiddenException();
+    return this.usage.find({ owner: '__global__' }).select('day count -_id').sort({ day: -1 }).limit(30).lean().exec();
   }
   @Get('status')
   async status(@Headers('authorization') authorization: string) {
@@ -146,6 +179,10 @@ export class AiController {
     const history = [...prefix.slice(-20).map(m => ({ role: m.role, text: m.text })), user];
     const memory = mode === 'gemini' ? await this.memories.findOne({ owner }).select('preferences').lean().exec() : null;
     signal?.throwIfAborted();
+    if (mode === 'gemini') {
+      await this.reserve(owner, dailyLimit(process.env.AI_DAILY_USER_LIMIT, 50));
+      await this.reserve('__global__', dailyLimit(process.env.AI_DAILY_GLOBAL_LIMIT, 500));
+    }
     const cards = new Map<string, AiCard>();
     const message = await (mode === 'mock' ? this.mock : this.gemini).reply(history, {
       signal, onDelta, preferences: memory?.preferences,
@@ -173,5 +210,5 @@ export class AiController {
   }
 }
 
-@Module({ imports: [AuthModule, PropertyModule, TourModule, DestinationModule, MongooseModule.forFeature([{ name: 'AiConversation', schema: conversationSchema }, { name: 'AiMemory', schema: memorySchema }])], controllers: [AiController], providers: [MockAiProvider, GeminiProvider, AiCatalog] })
+@Module({ imports: [AuthModule, PropertyModule, TourModule, DestinationModule, MongooseModule.forFeature([{ name: 'AiConversation', schema: conversationSchema }, { name: 'AiMemory', schema: memorySchema }, { name: 'AiUsage', schema: usageSchema }])], controllers: [AiController], providers: [MockAiProvider, GeminiProvider, AiCatalog] })
 export class AiModule {}
