@@ -14,7 +14,7 @@ describe('Aurora AI conversation authorization', () => {
     const query = { select: jest.fn().mockReturnThis(), lean: jest.fn().mockReturnThis(), exec: jest.fn().mockResolvedValue(null) };
     const conversations = { findOne: jest.fn().mockReturnValue(query), findOneAndUpdate: jest.fn().mockReturnValue(query), deleteOne: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue({ deletedCount: 0 }) }), create: jest.fn().mockResolvedValue({ _id: id }) };
     const memory = { deleteOne: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue({ deletedCount: 1 }) }) };
-    const controller = new AiController(auth as any, new MockAiProvider(), new GeminiProvider(), conversations as any, memory as any, {} as any);
+    const controller = new AiController(auth as any, new MockAiProvider(), new GeminiProvider(), conversations as any, memory as any, {} as any, {} as any);
     return { controller, auth, conversations, memory, query };
   }
   it('requires an authenticated user', async () => {
