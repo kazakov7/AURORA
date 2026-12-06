@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException, BadGatewayException } from '@nestjs/common';
 
-export type AiMessage = { role: 'user' | 'assistant'; text: string };
+export type AiCard = { kind: 'hotel' | 'tour' | 'destination'; id: string; name: string; city?: string; country?: string; nightlyPrice?: number; price?: number; currency?: string };
+export type AiMessage = { role: 'user' | 'assistant'; text: string; cards?: AiCard[]; mode?: 'mock' | 'gemini' };
 export type AiOptions = { signal?: AbortSignal; onDelta?: (text: string) => void; search?: (args: unknown) => Promise<object>; preferences?: string };
 export interface AiProvider { reply(history: AiMessage[], options?: AiOptions): Promise<string>; }
 
