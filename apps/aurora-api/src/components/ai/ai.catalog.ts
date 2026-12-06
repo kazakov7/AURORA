@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
+import type { AiCard } from './ai.providers';
 import { PropertyService } from '../property/property.service';
 import { TourService } from '../tour/tour.service';
 import { DestinationService } from '../destination/destination.service';
@@ -8,7 +9,7 @@ import { DestinationService } from '../destination/destination.service';
 export class AiCatalog {
   constructor(private readonly properties: PropertyService, private readonly tours: TourService, private readonly destinations: DestinationService) {}
 
-  async search(owner: string, args: unknown): Promise<object> {
+  async search(owner: string, args: unknown): Promise<{ listings?: AiCard[]; error?: string; availabilityCheckedForDates?: boolean }> {
     const a = args as { kind?: unknown; query?: unknown; guests?: unknown; checkIn?: unknown; checkOut?: unknown };
     if (!a || !['hotel', 'tour', 'destination'].includes(String(a.kind)) || typeof a.query !== 'string' || !a.query.trim() || a.query.length > 100)
       return { error: 'Provide kind and a short place or listing name' };
@@ -21,13 +22,13 @@ export class AiCatalog {
     if ((a.checkIn !== undefined || a.checkOut !== undefined) && (!checkIn || !checkOut || checkOut <= checkIn)) return { error: 'Provide valid check-in and check-out dates' };
     if (a.kind === 'hotel') {
       const result = await this.properties.getProperties(member, { page: 1, limit: 5, search: { text, minGuests: guests, checkIn, checkOut } } as Parameters<PropertyService['getProperties']>[1]);
-      return { availabilityCheckedForDates: !!checkIn, listings: (result.list ?? []).map(p => ({ id: String(p._id), name: p.propertyName, city: p.propertyCity, type: p.propertyType, nightlyPrice: p.pricePerNight, currency: p.currency, maxGuests: p.maxGuests })) };
+      return { availabilityCheckedForDates: !!checkIn, listings: (result.list ?? []).map(p => ({ kind: 'hotel', id: String(p._id), name: p.propertyName, city: p.propertyCity, type: p.propertyType, nightlyPrice: p.pricePerNight, currency: p.currency, maxGuests: p.maxGuests })) };
     }
     if (a.kind === 'tour') {
       const result = await this.tours.getTours(member, { page: 1, limit: 5, search: { text, minAvailableSeats: guests } } as Parameters<TourService['getTours']>[1]);
-      return { listings: (result.list ?? []).map(t => ({ id: String(t._id), name: t.tourName, city: t.tourDestinationCity, price: t.tourPrice, currency: t.tourCurrency, start: t.tourStartDate, end: t.tourEndDate, remainingSeats: Math.max(0, t.tourCapacity - t.tourReservedSeats) })) };
+      return { listings: (result.list ?? []).map(t => ({ kind: 'tour', id: String(t._id), name: t.tourName, city: t.tourDestinationCity, price: t.tourPrice, currency: t.tourCurrency, start: t.tourStartDate, end: t.tourEndDate, remainingSeats: Math.max(0, t.tourCapacity - t.tourReservedSeats) })) };
     }
     const result = await this.destinations.getDestinations(member, { page: 1, limit: 5, search: { text } } as Parameters<DestinationService['getDestinations']>[1]);
-    return { listings: (result.list ?? []).map(d => ({ id: String(d._id), name: d.destinationName, country: d.destinationCountry, slug: d.destinationSlug })) };
+    return { listings: (result.list ?? []).map(d => ({ kind: 'destination', id: String(d._id), name: d.destinationName, country: d.destinationCountry, slug: d.destinationSlug })) };
   }
 }
