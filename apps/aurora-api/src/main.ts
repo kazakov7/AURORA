@@ -10,6 +10,8 @@ import graphqlUploadExpress from 'graphql-upload/graphqlUploadExpress.js';
 
 async function bootstrap() {
 	const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+	const trustedProxies = process.env.AI_TRUSTED_PROXY_CIDRS?.split(',').map(value => value.trim()).filter(Boolean);
+	if (trustedProxies?.length) app.set('trust proxy', trustedProxies);
 	app.use(securityHeaders); //har bir HTTP javobiga xavfsizlik headerlarini qo‘shadi.
 	app.useGlobalPipes(new ValidationPipe());
 	app.useGlobalInterceptors(new LoggingInterceptor());

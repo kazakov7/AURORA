@@ -211,6 +211,7 @@ export class PropertyService {
 			memberId,
 			destinationId,
 			propertyCityList,
+			propertyCityAliases,
 			propertyTypeList,
 			minGuests,
 			bedrooms,
@@ -233,6 +234,9 @@ export class PropertyService {
 		if (memberId) match.memberId = shapeIntoMongoObjectId(memberId);
 		if (destinationId?.length) match.destinationId = shapeIntoMongoObjectId(destinationId);
 		if (propertyCityList?.length) match.propertyCity = { $in: propertyCityList };
+		if (propertyCityAliases?.length) {
+			match.propertyCity = { $in: propertyCityAliases.map(city => new RegExp(`^${escapeRegExp(city)}$`, 'i')) };
+		}
 		if (propertyTypeList?.length) match.propertyType = { $in: propertyTypeList };
 		if (minGuests) match.maxGuests = { $gte: minGuests };
 		if (typeof bedrooms === 'number') match.bedrooms = { $gte: bedrooms };
