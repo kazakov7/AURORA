@@ -145,6 +145,9 @@ export class PISearch {
 	@Field(() => [String], { nullable: true })
 	propertyCityList?: string[];
 
+	/** Internal, case-insensitive city filter for the chat catalog. */
+	propertyCityAliases?: string[];
+
 	@IsOptional()
 	@Field(() => [PropertyType], { nullable: true })
 	propertyTypeList?: PropertyType[];

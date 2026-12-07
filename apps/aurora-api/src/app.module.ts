@@ -1,3 +1,4 @@
+import { AiModule } from './components/ai/ai.module';
 import { HttpException, HttpStatus, Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -60,6 +61,7 @@ function getErrorCode(formattedError: GraphQLFormattedError): unknown {
 			},
 		}),
 		ComponentsModule,
+		AiModule,
 		DatabaseModule,
 	],
 	controllers: [AppController],
