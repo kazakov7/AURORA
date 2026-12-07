@@ -181,7 +181,7 @@ export class PropertyService {
 				checkIn,
 				checkOut,
 			);
-			if (unavailablePropertyIds.length) match._id = { $nin: unavailablePropertyIds };
+			if (unavailablePropertyIds.length) match.$and = [...(match.$and ?? []), { _id: { $nin: unavailablePropertyIds } }];
 		}
 
 		const result = await this.propertyModel
@@ -210,6 +210,8 @@ export class PropertyService {
 		const {
 			memberId,
 			destinationId,
+			destinationIdList,
+			propertyId,
 			propertyCityList,
 			propertyCityAliases,
 			propertyTypeList,
@@ -232,7 +234,9 @@ export class PropertyService {
 		}
 
 		if (memberId) match.memberId = shapeIntoMongoObjectId(memberId);
+		if (propertyId) match._id = shapeIntoMongoObjectId(propertyId);
 		if (destinationId?.length) match.destinationId = shapeIntoMongoObjectId(destinationId);
+		else if (destinationIdList?.length) match.destinationId = { $in: destinationIdList.map(shapeIntoMongoObjectId) };
 		if (propertyCityList?.length) match.propertyCity = { $in: propertyCityList };
 		if (propertyCityAliases?.length) {
 			match.propertyCity = { $in: propertyCityAliases.map(city => new RegExp(`^${escapeRegExp(city)}$`, 'i')) };

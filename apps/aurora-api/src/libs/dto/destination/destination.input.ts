@@ -66,6 +66,9 @@ export class DestinationInput {
 
 @InputType()
 export class DestinationSearch {
+	/** Internal public-catalog filters; deliberately not exposed as GraphQL inputs. */
+	destinationIdList?: string[];
+
 	@Field(() => String, { nullable: true })
 	@IsOptional()
 	@IsString()

@@ -230,6 +230,8 @@ export class TourService {
 		const {
 			memberId,
 			destinationId,
+			destinationIdList,
+			tourId,
 			tourDepartureCity,
 			tourDestinationCity,
 			tourStartDateRange,
@@ -239,7 +241,9 @@ export class TourService {
 		} = input.search;
 
 		if (memberId) match.memberId = shapeIntoMongoObjectId(memberId);
+		if (tourId) match._id = shapeIntoMongoObjectId(tourId);
 		if (destinationId) match.destinationId = shapeIntoMongoObjectId(destinationId);
+		else if (destinationIdList?.length) match.destinationId = { $in: destinationIdList.map(shapeIntoMongoObjectId) };
 		if (tourDepartureCity) match.tourDepartureCity = tourDepartureCity;
 		if (tourDestinationCity) match.tourDestinationCity = tourDestinationCity;
 

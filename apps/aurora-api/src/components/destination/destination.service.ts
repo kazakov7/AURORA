@@ -14,7 +14,7 @@ import {
 	DestinationsInquiry,
 } from '../../libs/dto/destination/destination.input';
 import { DestinationUpdate } from '../../libs/dto/destination/destination.update';
-import { lookUpAuthMemberLiked, escapeRegExp, shapeIntoSlug } from '../../libs/config';
+import { shapeIntoMongoObjectId, lookUpAuthMemberLiked, escapeRegExp, shapeIntoSlug } from '../../libs/config';
 import { Direction, Messages } from '../../libs/enums/common.enum';
 import { LikeGroup } from '../../libs/enums/like.enum';
 import { DestinationStatus } from '../../libs/enums/destination';
@@ -245,7 +245,8 @@ export class DestinationService {
 	}
 
 	private shapeMatchQuery(match: T, search: DestinationSearch): void {
-		const { destinationCountry, destinationCountryList, text } = search;
+		const { destinationCountry, destinationCountryList, destinationIdList, text } = search;
+		if (destinationIdList?.length) match._id = { $in: destinationIdList.map(shapeIntoMongoObjectId) };
 
 		const countryFilters: T[] = [];
 

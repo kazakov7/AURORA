@@ -143,6 +143,10 @@ export class TourStartDateRange {
 
 @InputType()
 export class TourSearch {
+	/** Internal public-catalog filters; deliberately not exposed as GraphQL inputs. */
+	destinationIdList?: string[];
+	tourId?: string;
+
 	@Field(() => String, { nullable: true })
 	@IsOptional()
 	memberId?: string;

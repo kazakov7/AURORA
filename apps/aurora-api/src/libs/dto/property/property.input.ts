@@ -133,6 +133,10 @@ export class PricePerNightRange {
 
 @InputType()
 export class PISearch {
+	/** Internal public-catalog filters; deliberately not exposed as GraphQL inputs. */
+	destinationIdList?: string[];
+	propertyId?: string;
+
 	@IsOptional()
 	@Field(() => String, { nullable: true })
 	memberId?: Types.ObjectId;

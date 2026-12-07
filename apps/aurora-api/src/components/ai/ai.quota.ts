@@ -3,11 +3,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Model, Schema } from 'mongoose';
 
-type Counter = { _id: string; count: number; timestamps: Date[]; expiresAt: Date; lease?: string };
+type Counter = { _id: string; count: number; expiresAt: Date; lease?: string };
 export const aiQuotaSchema = new Schema<Counter>({
   _id: String,
   count: Number,
-  timestamps: [Date],
   expiresAt: { type: Date, required: true },
   lease: String,
 });
@@ -28,9 +27,14 @@ export function nextQuotaDay(now: number) {
 }
 
 export class AiLimit extends HttpException {
-  constructor(public readonly resetAt: number) {
-    super({ code: 'AI_LIMIT', resetAt: new Date(resetAt).toISOString() }, HttpStatus.TOO_MANY_REQUESTS);
+  constructor(public readonly resetAt: number, public readonly scope: string = 'provider') {
+    super({ code: 'AI_LIMIT', resetAt: new Date(resetAt).toISOString(), scope }, HttpStatus.TOO_MANY_REQUESTS);
   }
+}
+
+function requestLimit(value: string | undefined, fallback: number, max: number): number {
+  const limit = Number(value);
+  return Number.isInteger(limit) && limit >= 1 && limit <= max ? limit : fallback;
 }
 
 @Injectable()
@@ -52,7 +56,7 @@ export class AiQuota {
 
   private async initialize(id: string, expiresAt: Date) {
     try {
-      await this.counters.updateOne({ _id: id }, { $setOnInsert: { count: 0, timestamps: [], expiresAt } }, { upsert: true }).exec();
+      await this.counters.updateOne({ _id: id }, { $setOnInsert: { count: 0, expiresAt } }, { upsert: true }).exec();
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) throw error;
     }
@@ -63,34 +67,15 @@ export class AiQuota {
     const id = key + ':' + resetAt;
     await this.initialize(id, new Date(resetAt + 86400000));
     const result = await this.counters.updateOne({ _id: id, count: { $lt: limit } }, { $inc: { count: 1 } }).exec();
-    if (!result.modifiedCount) throw new AiLimit(resetAt);
+    if (!result.modifiedCount) throw new AiLimit(resetAt, key.split(':')[0]);
   }
 
-  private async perMinute(key: string, limit: number) {
-    const now = new Date();
-    const since = new Date(now.getTime() - 60000);
-    const expiresAt = new Date(now.getTime() + 120000);
-    await this.initialize(key, expiresAt);
-    const recent = { $filter: { input: '$timestamps', as: 'time', cond: { $gt: ['$$time', since] } } };
-    const result = await this.counters.updateOne(
-      { _id: key, $expr: { $lt: [{ $size: recent }, limit] } },
-      [{ $set: { timestamps: { $concatArrays: [recent, [now]] }, expiresAt } }],
-    ).exec();
-    if (!result.modifiedCount) {
-      const current = await this.counters.findById(key).lean().exec();
-      const oldest = current?.timestamps.find(time => time > since);
-      throw new AiLimit(oldest ? oldest.getTime() + 60000 : now.getTime() + 1000);
-    }
-  }
-
-  async accept(identity: string, address: string, admin: boolean) {
-    await this.perMinute('visitor-minute:' + this.sign(address), 3);
-    if (!admin) await this.daily('visitor-day:' + identity, 10);
+  async accept(identity: string, admin: boolean) {
+    if (!admin) await this.daily('visitor-day:' + identity, requestLimit(process.env.AI_VISITOR_REQUESTS_PER_DAY, 30, 100));
     await this.daily('site-day', 100);
   }
 
   async modelCall() {
-    await this.perMinute('model-minute', 12);
     await this.daily('model-day', 400);
   }
 
@@ -104,7 +89,7 @@ export class AiQuota {
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) throw error;
       const active = await this.counters.findById(id).lean().exec();
-      throw new AiLimit(active?.expiresAt.getTime() ?? now.getTime() + 1000);
+      throw new AiLimit(active?.expiresAt.getTime() ?? now.getTime() + 1000, 'busy');
     }
     return () => this.counters.deleteOne({ _id: id, lease }).exec();
   }
